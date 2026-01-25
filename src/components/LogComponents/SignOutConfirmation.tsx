@@ -3,19 +3,17 @@ import { CheckCircle } from "lucide-react";
 
 interface SignOutConfirmationProps {
   visitorName: string;
-  visitorPhone: string;
   onReset: () => void;
 }
 
 export function SignOutConfirmation({
   visitorName,
-  visitorPhone,
   onReset,
 }: SignOutConfirmationProps) {
   const currentTime = new Date().toLocaleString();
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1D326D] to-[#0f1f4d]">
       <div className="bg-white rounded-2xl shadow-2xl p-12 max-w-md w-full text-center">
         <div className="flex justify-center mb-6">
           <div className="bg-green-100 p-4 rounded-full">
@@ -31,10 +29,6 @@ export function SignOutConfirmation({
             <div>
               <p className="text-sm text-gray-500">Visitor Name</p>
               <p className="font-medium">{visitorName}</p>
-            </div>
-            <div>
-              <p className="text-sm text-gray-500">Phone Number</p>
-              <p className="font-medium">{visitorPhone}</p>
             </div>
             <div>
               <p className="text-sm text-gray-500">Sign Out Time</p>

@@ -60,7 +60,7 @@ export function VisitorTypeStep({
   visitorName,
 }: VisitorTypeStepProps) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1D326D] to-[#0f1f4d] p-4">
       <div className="bg-white rounded-2xl shadow-2xl p-12 max-w-2xl w-full">
         <Button variant="ghost" onClick={onBack} className="mb-6 -ml-2">
           <ArrowLeft className="w-4 h-4 mr-2" />

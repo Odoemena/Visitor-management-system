@@ -11,7 +11,7 @@ import { ConfirmationScreen } from "./LogComponents/ConfirmationScreen";
 import { SignOutScreen } from "./LogComponents/SignOutScreen";
 import { SignOutConfirmation } from "./LogComponents/SignOutConfirmation";
 import { StaffInputStep } from "./LogComponents/StaffInputStep";
-import { usersApi, visitsApi } from "../utils/api";
+import { supabase } from "../supabase-client";
 
 type Step =
   | "welcome"
@@ -76,41 +76,78 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
     if (!data.type) return;
 
     const staffName = data.staffName.trim() || "N/A";
-    let staffId = "unknown";
-
-    if (data.staffName.trim()) {
-      try {
-        const response = await usersApi.getStaff();
-        const staffList = Array.isArray(response.data)
-          ? response.data
-          : response.data?.staff;
-        const match = staffList?.find(
-          (staff: { id: string; name: string }) =>
-            staff.name.toLowerCase() === data.staffName.trim().toLowerCase(),
-        );
-        if (match?.id) {
-          staffId = match.id;
-        }
-      } catch (error) {
-        console.error("Failed to load staff list:", error);
-      }
-    }
-
     const visitTypeLabel = visitTypeLabels[data.type] ?? data.type;
 
     try {
-      await visitsApi.create({
-        visitorName: data.name,
-        phone: data.phone,
-        email: null,
-        organization: null,
-        staffId,
-        staffName,
-        purpose: visitTypeLabel,
-        visitType: visitTypeLabel,
+      const { error } = await supabase.from("visits").insert({
+        visitor_name: data.name,
+        phone_number: data.phone,
+        visit_type: visitTypeLabel,
+        host_staff: staffName,
+        check_in_time: new Date().toISOString(),
+        check_out_time: null,
+        status: "Pending Approval",
+        duration_minutes: null,
       });
+      if (error) {
+        throw error;
+      }
     } catch (error) {
       console.error("Failed to create visit:", error);
+    }
+  };
+
+  const updateSignOut = async (name: string) => {
+    const trimmedName = name.trim();
+    if (!trimmedName) return;
+
+    try {
+      const { data, error } = await supabase
+        .from("visits")
+        .select("id, check_in_time")
+        .eq("visitor_name", trimmedName)
+        .is("check_out_time", null)
+        .order("check_in_time", { ascending: false })
+        .limit(1);
+
+      if (error) {
+        throw error;
+      }
+
+      const visit = data?.[0];
+      if (!visit) {
+        console.warn("No active visit found for sign-out name:", trimmedName);
+        return;
+      }
+
+      const checkOutTime = new Date();
+      let durationMinutes: number | null = null;
+
+      if (visit.check_in_time) {
+        const checkIn = new Date(visit.check_in_time).getTime();
+        const checkOut = checkOutTime.getTime();
+        if (!Number.isNaN(checkIn)) {
+          durationMinutes = Math.max(
+            0,
+            Math.round((checkOut - checkIn) / 60000),
+          );
+        }
+      }
+
+      const { error: updateError } = await supabase
+        .from("visits")
+        .update({
+          check_out_time: checkOutTime.toISOString(),
+          status: "Completed",
+          duration_minutes: durationMinutes,
+        })
+        .eq("id", visit.id);
+
+      if (updateError) {
+        throw updateError;
+      }
+    } catch (error) {
+      console.error("Failed to sign out visit:", error);
     }
   };
 
@@ -121,8 +158,9 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
     setCurrentStep("confirmation");
   };
 
-  const handleSignOutComplete = (name: string, phone: string) => {
-    setVisitorData((prev) => ({ ...prev, name, phone }));
+  const handleSignOutComplete = async (name: string) => {
+    setVisitorData((prev) => ({ ...prev, name }));
+    await updateSignOut(name);
     setCurrentStep("sign-out-confirmation");
   };
 
@@ -151,7 +189,7 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
       {/* Back Button (same UI style as AdminPanel) */}
       <button
         onClick={handleBackToHome}
-        className="fixed top-6 left-6 z-50 flex items-center gap-2 px-4 py-2 bg-white text-gray-700 rounded-lg shadow hover:bg-gray-50 transition-colors"
+        className="fixed top-4 left-4 z-50 flex items-center gap-2 px-3 py-1.5 text-sm bg-white text-gray-700 rounded-lg shadow hover:bg-gray-50 transition-colors"
       >
         <ArrowLeft className="w-4 h-4" />
         Back to Home
@@ -207,7 +245,6 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
       {currentStep === "sign-out-confirmation" && (
         <SignOutConfirmation
           visitorName={visitorData.name}
-          visitorPhone={visitorData.phone}
           onReset={handleReset}
         />
       )}

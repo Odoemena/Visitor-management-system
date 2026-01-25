@@ -8,7 +8,7 @@ interface WelcomeScreenProps {
 
 export function WelcomeScreen({ onSignIn, onSignOut }: WelcomeScreenProps) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#A2B3DD]">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1D326D] to-[#0f1f4d]">
       <div className="bg-white rounded-2xl shadow-2xl p-12 max-w-md w-full text-center">
         <div className="flex justify-center mb-8">
           <img src={logo} alt="FMDQ Logo" className="h-16 object-contain" />

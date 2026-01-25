@@ -26,7 +26,7 @@ export function ConfirmationScreen({
   const currentTime = new Date().toLocaleString();
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1D326D] to-[#0f1f4d]">
       <div className="bg-white rounded-2xl shadow-2xl p-12 max-w-md w-full text-center">
         <div className="flex justify-center mb-6">
           <div className="bg-green-100 p-4 rounded-full">

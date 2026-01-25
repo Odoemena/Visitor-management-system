@@ -6,23 +6,21 @@ import { ArrowLeft, LogOut } from "lucide-react";
 
 interface SignOutScreenProps {
   onBack: () => void;
-  onSignOut: (name: string, phone: string) => void;
+  onSignOut: (name: string) => void;
 }
 
 export function SignOutScreen({ onBack, onSignOut }: SignOutScreenProps) {
   const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
 
   const handleSignOut = () => {
     const trimmedName = name.trim();
-    const trimmedPhone = phone.trim();
-    if (trimmedName && trimmedPhone) {
-      onSignOut(trimmedName, trimmedPhone);
+    if (trimmedName) {
+      onSignOut(trimmedName);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1D326D] to-[#0f1f4d]">
       <div className="bg-white rounded-2xl shadow-2xl p-12 max-w-md w-full">
         <Button variant="ghost" onClick={onBack} className="mb-6 -ml-2">
           <ArrowLeft className="w-4 h-4 mr-2" />
@@ -58,26 +56,9 @@ export function SignOutScreen({ onBack, onSignOut }: SignOutScreenProps) {
               autoFocus
             />
           </div>
-          <div>
-            <Label htmlFor="signout-phone">Phone Number</Label>
-            <Input
-              id="signout-phone"
-              type="tel"
-              placeholder="08012345678"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              onKeyPress={(e) => {
-                if (e.key === "Enter") {
-                  handleSignOut();
-                }
-              }}
-              className="mt-2 h-12"
-            />
-          </div>
-
           <Button
             onClick={handleSignOut}
-            disabled={!name.trim() || !phone.trim()}
+            disabled={!name.trim()}
             className="w-full h-12 bg-[#0A0150] hover:bg-[#0b0343] text-white"
           >
             Complete Sign Out
