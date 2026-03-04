@@ -1,21 +1,40 @@
-import { useEffect, useState } from "react";
+import { type ReactElement, useEffect, useState } from "react";
 import { TabletCheckIn } from "./components/TabletCheckIn";
 import { FrontDeskDashboard } from "./components/FrontDeskDashboard";
 import { AdminPanel } from "./components/AdminPanel";
-import { Monitor, Settings, Tablet } from "lucide-react";
+import { Monitor, Settings, Tablet, X } from "lucide-react";
 import logo from "./assets/fmdq-logo 2.png";
+import bgImg from "./assets/bg-img.jpg";
 import { projectId, publicAnonKey } from "./utils/supabase/info";
 
 type Route = "home" | "tablet" | "frontdesk" | "admin";
-type UserRole = "admin" | "front_desk" | "staff" | "security";
+type Role = "admin" | "frontdesk" | "visitor";
 
-interface AuthUser {
-  id: string;
+interface RoleSession {
   email: string;
-  name: string;
-  role: UserRole;
+  role: Role;
 }
 
+const normalizeRole = (value: string | null | undefined): Role | null => {
+  const raw = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  if (raw === "admin") return "admin";
+  if (raw === "frontdesk" || raw === "front_desk" || raw === "front desk") {
+    return "frontdesk";
+  }
+  if (
+    raw === "visitor" ||
+    raw === "visitor_checkin" ||
+    raw === "visitor_check-in" ||
+    raw === "visitor check-in" ||
+    raw === "checkin" ||
+    raw === "check-in"
+  ) {
+    return "visitor";
+  }
+  return null;
+};
 const parseHashRoute = (): Route => {
   const rawHash = window.location.hash.replace(/^#/, "");
   if (!rawHash) return "home";
@@ -29,47 +48,11 @@ const parseHashRoute = (): Route => {
   return "home";
 };
 
-const canAccessRoute = (route: Route, role: UserRole | null) => {
-  if (route === "tablet" || route === "home") return true;
-  if (route === "frontdesk") {
-    return role === "front_desk" || role === "admin";
-  }
-  if (route === "admin") {
-    return role === "admin";
-  }
-  return false;
-};
-
-const AccessDenied = ({ onBack }: { onBack: () => void }) => {
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1D326D] to-[#0f1f4d] flex items-center justify-center p-8">
-      <div className="max-w-lg w-full bg-white rounded-2xl shadow-lg p-8 text-center">
-        <h1 className="text-[#1D326D] text-2xl font-semibold">
-          Access Restricted
-        </h1>
-        <p className="text-gray-600 mt-3">
-          You do not have permission to access this module.
-        </p>
-        <button
-          onClick={onBack}
-          className="mt-6 px-4 py-2 bg-[#1D326D] text-white rounded-lg hover:bg-[#14285b] transition-colors"
-        >
-          Back to Home
-        </button>
-      </div>
-    </div>
-  );
-};
-
 const LoginScreen = ({
-  targetRoute,
-  onBack,
   onLogin,
   loading,
   error,
 }: {
-  targetRoute: Route;
-  onBack: () => void;
   onLogin: (email: string, password: string) => void;
   loading: boolean;
   error: string;
@@ -78,13 +61,16 @@ const LoginScreen = ({
   const [password, setPassword] = useState("");
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1D326D] to-[#0f1f4d] flex items-center justify-center p-8">
+    <div className="min-h-screen bg-gradient-to-br from-[#1D326D] to-[#0f1f4d] flex items-center justify-center p-6 sm:p-8">
       <div className="max-w-md w-full bg-white rounded-2xl shadow-lg p-8">
-        <h1 className="text-[#1D326D] text-2xl font-semibold">
-          Sign in to continue
-        </h1>
+        <div className="flex justify-center mb-6 mt-12">
+          <div className="bg-white rounded-xl px-6 py-3 shadow">
+            <img src={logo} alt="FMDQ Logo" className="h-10 w-auto" />
+          </div>
+        </div>
+        <h1 className="text-[#1D326D] text-2xl font-semibold">Role Sign In</h1>
         <p className="text-gray-600 mt-2">
-          Access required for {targetRoute === "frontdesk" ? "Front Desk" : "Admin"}.
+          Enter your role email and password to continue.
         </p>
 
         <div className="mt-6 space-y-4">
@@ -95,7 +81,7 @@ const LoginScreen = ({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D326D]"
-              placeholder="you@company.com"
+              placeholder="admin@company.com"
             />
           </div>
           <div>
@@ -124,13 +110,49 @@ const LoginScreen = ({
           >
             {loading ? "Signing in..." : "Sign In"}
           </button>
-          <button
-            onClick={onBack}
-            className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
-          >
-            Back to Home
-          </button>
         </div>
+      </div>
+    </div>
+  );
+};
+
+const AccessDenied = ({
+  onBack,
+  message,
+}: {
+  onBack: () => void;
+  message: string;
+}) => {
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-[#1D326D] to-[#0f1f4d] flex items-center justify-center p-8">
+      <div className="max-w-lg w-full bg-white rounded-2xl shadow-lg p-8 text-center">
+        <h1 className="text-[#1D326D] text-2xl font-semibold">
+          Access Restricted
+        </h1>
+        <p className="text-gray-600 mt-3">{message}</p>
+        <button
+          onClick={onBack}
+          className="mt-6 px-4 py-2 bg-[#1D326D] text-white rounded-lg hover:bg-[#14285b] transition-colors"
+        >
+          Back to Home
+        </button>
+      </div>
+    </div>
+  );
+};
+
+const MissingConfigScreen = () => {
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-[#1D326D] to-[#0f1f4d] flex items-center justify-center p-8">
+      <div className="max-w-lg w-full bg-white rounded-2xl shadow-lg p-8 text-center">
+        <h1 className="text-[#1D326D] text-2xl font-semibold">
+          Configuration Required
+        </h1>
+        <p className="text-gray-600 mt-3">
+          Missing Supabase setup. Add{" "}
+          <code>VITE_SUPABASE_PROJECT_ID</code> and{" "}
+          <code>VITE_SUPABASE_ANON_KEY</code> to <code>my-project/.env</code>.
+        </p>
       </div>
     </div>
   );
@@ -138,13 +160,22 @@ const LoginScreen = ({
 
 export default function App() {
   const [route, setRoute] = useState<Route>(() => parseHashRoute());
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    const stored = localStorage.getItem("vms_user");
-    return stored ? (JSON.parse(stored) as AuthUser) : null;
+  const [roleSession, setRoleSession] = useState<RoleSession | null>(() => {
+    const stored = localStorage.getItem("vms_role_session");
+    if (!stored) return null;
+    try {
+      const parsed = JSON.parse(stored) as RoleSession;
+      const normalized = normalizeRole(parsed?.role);
+      if (!normalized) return null;
+      return { email: parsed.email, role: normalized };
+    } catch {
+      return null;
+    }
   });
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState("");
-
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const hasSupabaseConfig = Boolean(projectId && publicAnonKey);
   const apiBaseUrl = `https://${projectId}.supabase.co/functions/v1/server`;
 
   useEffect(() => {
@@ -157,71 +188,66 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const loadSession = async () => {
-      const token = localStorage.getItem("vms_token");
-      if (!token) return;
+    document.body.style.pointerEvents = "auto";
+    document.body.style.overflow = "";
+  }, [route, roleSession]);
 
-      try {
-        const response = await fetch(`${apiBaseUrl}/auth/session`, {
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-            apikey: publicAnonKey,
-          },
-        });
-        const payload = await response.json();
-        if (payload?.user) {
-          setUser(payload.user as AuthUser);
-          localStorage.setItem("vms_user", JSON.stringify(payload.user));
-        }
-      } catch (error) {
-        console.error("Failed to load session:", error);
-      }
-    };
-
-    if (!user) {
-      loadSession();
+  useEffect(() => {
+    if (!roleSession) {
+      setShowLogoutConfirm(false);
     }
-  }, [apiBaseUrl, user]);
+  }, [roleSession]);
 
   const navigate = (next: Route) => {
     window.location.hash = next === "home" ? "" : `/${next}`;
   };
 
-  const handleLogin = async (email: string, password: string) => {
+  const clearRoleSession = () => {
+    localStorage.removeItem("vms_role_session");
+    setRoleSession(null);
+    setRoute("home");
+  };
+
+  const handleRoleLogin = async (email: string, password: string) => {
     setAuthLoading(true);
     setAuthError("");
     try {
-      const response = await fetch(`${apiBaseUrl}/auth/signin`, {
+      const response = await fetch(`${apiBaseUrl}/auth/role-login`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${publicAnonKey}`,
           apikey: publicAnonKey,
         },
         body: JSON.stringify({ email, password }),
       });
 
       const text = await response.text();
-      let payload: any = null;
+      let payload: { session?: RoleSession; error?: string } | null = null;
       try {
         payload = text ? JSON.parse(text) : null;
-      } catch (error) {
+      } catch {
         payload = null;
       }
+
       if (!response.ok) {
         throw new Error(payload?.error || text || "Failed to sign in");
       }
 
-      const token = payload?.access_token as string | undefined;
-      const nextUser = payload?.user as AuthUser | undefined;
-      if (!token || !nextUser) {
+      const session = payload?.session as RoleSession | undefined;
+      const normalizedRole = normalizeRole(session?.role);
+      if (!session || !normalizedRole) {
         throw new Error("Invalid login response");
       }
 
-      localStorage.setItem("vms_token", token);
-      localStorage.setItem("vms_user", JSON.stringify(nextUser));
-      setUser(nextUser);
+      const nextSession: RoleSession = {
+        email: session.email,
+        role: normalizedRole,
+      };
+      localStorage.setItem("vms_role_session", JSON.stringify(nextSession));
+      setRoleSession(nextSession);
+      setShowLogoutConfirm(false);
+      setRoute("home");
+      navigate("home");
     } catch (error) {
       setAuthError(
         error instanceof Error ? error.message : "Failed to sign in",
@@ -231,116 +257,237 @@ export default function App() {
     }
   };
 
+  if (!hasSupabaseConfig) {
+    return <MissingConfigScreen />;
+  }
+
   // ---------- VIEW SWITCH ----------
-  if (route === "tablet") {
-    return <TabletCheckIn onBack={() => navigate("home")} />;
-  }
+  let content: ReactElement;
+  if (!roleSession) {
+    content = (
+      <LoginScreen
+        onLogin={handleRoleLogin}
+        loading={authLoading}
+        error={authError}
+      />
+    );
+  } else {
+    const roleLabel =
+      roleSession.role === "admin"
+        ? "Admin"
+        : roleSession.role === "frontdesk"
+          ? "Front Desk"
+          : "Visitor Check-In";
 
-  if (route === "frontdesk") {
-    if (!user) {
-      return (
-        <LoginScreen
-          targetRoute={route}
-          onBack={() => navigate("home")}
-          onLogin={handleLogin}
-          loading={authLoading}
-          error={authError}
-        />
-      );
-    }
-    if (!canAccessRoute(route, user.role)) {
-      return <AccessDenied onBack={() => navigate("home")} />;
-    }
-    return <FrontDeskDashboard onBack={() => navigate("home")} />;
-  }
+    if (route === "tablet") {
+      content =
+        roleSession.role === "visitor" || roleSession.role === "admin" ? (
+          <TabletCheckIn onBack={() => navigate("home")} />
+        ) : (
+          <AccessDenied
+            onBack={() => navigate("home")}
+            message="Visitor Check-In access is required for this module."
+          />
+        );
+    } else if (route === "frontdesk") {
+      content =
+        roleSession.role === "frontdesk" || roleSession.role === "admin" ? (
+          <FrontDeskDashboard onBack={() => navigate("home")} />
+        ) : (
+          <AccessDenied
+            onBack={() => navigate("home")}
+            message="Front Desk access is required for this module."
+          />
+        );
+    } else if (route === "admin") {
+      content =
+        roleSession.role === "admin" ? (
+          <AdminPanel
+            onBack={() => navigate("home")}
+            onSignOut={() => {
+              setShowLogoutConfirm(true);
+            }}
+          />
+        ) : (
+          <AccessDenied
+            onBack={() => navigate("home")}
+            message="Admin access is required for this module."
+          />
+        );
+    } else {
+      const isAdminAllowed = roleSession.role === "admin";
+      const isVisitorAllowed = roleSession.role === "visitor" || isAdminAllowed;
+      const isFrontdeskAllowed =
+        roleSession.role === "frontdesk" || isAdminAllowed;
 
-  if (route === "admin") {
-    if (!user) {
-      return (
-        <LoginScreen
-          targetRoute={route}
-          onBack={() => navigate("home")}
-          onLogin={handleLogin}
-          loading={authLoading}
-          error={authError}
-        />
-      );
-    }
-    if (!canAccessRoute(route, user.role)) {
-      return <AccessDenied onBack={() => navigate("home")} />;
-    }
-    return <AdminPanel onBack={() => navigate("home")} />;
-  }
+      content = (
+        <div className="min-h-screen relative overflow-hidden flex items-center justify-center p-8">
+          <div
+            className="absolute inset-0 z-0 pointer-events-none"
+            aria-hidden="true"
+          >
+            <div
+              className="absolute inset-0 bg-center bg-cover pointer-events-none"
+              style={{ backgroundImage: `url(${bgImg})`, opacity: 0.75 }}
+            />
+            <div className="absolute inset-0 bg-gradient-to-br from-[#1D326D]/75 to-[#0f1f4d]/75 pointer-events-none" />
+          </div>
+          <div className="relative z-20 max-w-5xl w-full pointer-events-auto">
+            {/* Header */}
+            <div className="text-center mb-12">
+              <div className="flex justify-center mb-6">
+                <div className="bg-white rounded-xl px-6 py-3 shadow">
+                  <img src={logo} alt="FMDQ Logo" className="h-12 w-auto" />
+                </div>
+              </div>
 
-  // ---------- HOME (UI updated only) ----------
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-[#1D326D] to-[#0f1f4d] flex items-center justify-center p-8">
-      <div className="max-w-5xl w-full">
-        {/* Header */}
-        <div className="text-center mb-12">
-          <div className="flex justify-center mb-6">
-            <div className="bg-white rounded-xl px-6 py-3 shadow">
-              <img src={logo} alt="FMDQ Logo" className="h-12 w-auto" />
+              <h1 className="text-white text-3xl font-semibold">
+                Visitor Management System
+              </h1>
+              <p className="text-white mt-2">
+                FMDQ Enterprise Visitor Workflow Platform
+              </p>
+              <div className="mt-4 flex justify-center">
+                <div className="flex flex-col items-center gap-2 text-sm text-white/90 text-center">
+                  <span>
+                    Signed in as{" "}
+                    <span className="font-semibold text-white">
+                      {roleLabel}
+                    </span>{" "}
+                    ({roleSession.email})
+                  </span>
+                  <button
+                    onClick={() => setShowLogoutConfirm(true)}
+                    className="px-3 py-1.5 bg-white/10 text-white rounded-lg hover:bg-white/20 transition-colors"
+                  >
+                    Log out
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Modules */}
+            <div
+              className={`grid grid-cols-1 gap-8 ${
+                isAdminAllowed ? "md:grid-cols-3" : "md:grid-cols-1"
+              }`}
+            >
+              {/* Tablet */}
+              {isVisitorAllowed && (
+                <button
+                  onClick={() => isVisitorAllowed && navigate("tablet")}
+                  className={`bg-white rounded-2xl p-8 shadow-lg transition group border-t-4 transform text-left ${
+                    isVisitorAllowed
+                      ? "hover:shadow-2xl hover:scale-105 border-[#CC9333]"
+                      : "opacity-50 cursor-not-allowed border-gray-200"
+                  }`}
+                >
+                  <div className="w-14 h-14 bg-[#1D326D]/10 rounded-xl flex items-center justify-center mb-4">
+                    <Tablet className="text-[#1D326D]" />
+                  </div>
+                  <h2 className="text-[#1D326D] font-bold text-xl mb-2">
+                    Visitor Check-In
+                  </h2>
+                  <p className="text-[#969698]">
+                    Self-service kiosk for visitor registration
+                  </p>
+                </button>
+              )}
+
+              {/* Front Desk */}
+              {isFrontdeskAllowed && (
+                <button
+                  onClick={() => isFrontdeskAllowed && navigate("frontdesk")}
+                  className={`bg-white rounded-2xl p-8 shadow-lg transition group border-t-4 transform text-left ${
+                    isFrontdeskAllowed
+                      ? "hover:shadow-2xl hover:scale-105 border-[#CC9333]"
+                      : "opacity-50 cursor-not-allowed border-gray-200"
+                  }`}
+                >
+                  <div className="w-14 h-14 bg-[#1D326D]/10 rounded-xl flex items-center justify-center mb-4">
+                    <Monitor className="text-[#1D326D]" />
+                  </div>
+                  <h2 className="text-[#1D326D] text-xl font-bold mb-2">
+                    Front Desk
+                  </h2>
+                  <p className="text-[#969698]">
+                    Approve and manage incoming visitors
+                  </p>
+                </button>
+              )}
+
+              {/* Admin */}
+              {isAdminAllowed && (
+                <button
+                  onClick={() => isAdminAllowed && navigate("admin")}
+                  className={`bg-white rounded-2xl p-8 shadow-lg transition group border-t-4 transform text-left ${
+                    isAdminAllowed
+                      ? "hover:shadow-2xl hover:scale-105 border-[#CC9333]"
+                      : "opacity-50 cursor-not-allowed border-gray-200"
+                  }`}
+                >
+                  <div className="w-14 h-14 bg-[#1D326D]/10 rounded-xl flex items-center justify-center mb-4">
+                    <Settings className="text-[#1D326D]" />
+                  </div>
+                  <h2 className="text-[#1D326D] text-xl font-bold mb-2">
+                    Admin Panel
+                  </h2>
+                  <p className="text-[#969698]">
+                    Configure system and Audit log
+                  </p>
+                </button>
+              )}
             </div>
           </div>
-
-          <h1 className="text-white text-3xl font-semibold">
-            Visitor Management System
-          </h1>
-          <p className="text-[#969698] mt-2">
-            FMDQ Enterprise Visitor Workflow Platform
-          </p>
         </div>
+      );
+    }
+  }
 
-        {/* Modules */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {/* Tablet */}
-          <button
-            onClick={() => navigate("tablet")}
-            className="bg-white rounded-2xl p-8 shadow-lg hover:shadow-2xl transition group border-t-4 transform hover:scale-105 border-[#CC9333] text-left"
-          >
-            <div className="w-14 h-14 bg-[#1D326D]/10 rounded-xl flex items-center justify-center mb-4">
-              <Tablet className="text-[#1D326D]" />
+  return (
+    <>
+      {content}
+      {showLogoutConfirm && roleSession && (
+        <div className="fixed inset-0 bg-[#1D326D]/55 backdrop-blur-[2px] flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border-[3px] border-[#E8D9AF]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#EEF1F6]">
+              <h3 className="text-[#1F2D4E] text-xl leading-none">
+                Confirm Logout
+              </h3>
+              <button
+                onClick={() => setShowLogoutConfirm(false)}
+                className="w-7 h-7 rounded-full border border-[#1F2D4E] text-[#1F2D4E] flex items-center justify-center hover:bg-[#F4F6FB] transition-colors"
+                aria-label="Close logout confirmation dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <h2 className="text-[#1D326D] font-bold text-xl mb-2">
-              Visitor Check-In
-            </h2>
-            <p className="text-[#969698]">
-              Self-service kiosk for visitor registration
+            <div className="px-5 sm:px-6 py-6">
+            <p className="text-center text-[#27324B] text-base sm:text-lg">
+              Do you want to logout?
             </p>
-          </button>
-
-          {/* Front Desk */}
-          <button
-            onClick={() => navigate("frontdesk")}
-            className="bg-white rounded-2xl p-8 shadow-lg hover:shadow-2xl transition group border-t-4 transform hover:scale-105 border-[#CC9333] text-left"
-          >
-            <div className="w-14 h-14 bg-[#1D326D]/10 rounded-xl flex items-center justify-center mb-4">
-              <Monitor className="text-[#1D326D]" />
+            <div className="mt-6 flex items-center justify-center gap-3">
+              <button
+                onClick={() => setShowLogoutConfirm(false)}
+                className="min-w-28 h-11 px-4 rounded-full bg-[#C32921] text-white text-base hover:bg-[#A51F19] transition-colors shadow-sm"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  setShowLogoutConfirm(false);
+                  clearRoleSession();
+                  navigate("home");
+                }}
+                className="min-w-28 h-11 px-4 bg-[#1D326D] text-white text-base rounded-full hover:bg-[#14285b] transition-colors shadow-sm"
+              >
+                Logout
+              </button>
             </div>
-            <h2 className="text-[#1D326D] text-xl font-bold mb-2">
-              Front Desk
-            </h2>
-            <p className="text-[#969698]">
-              Approve and manage incoming visitors
-            </p>
-          </button>
-
-          {/* Admin */}
-          <button
-            onClick={() => navigate("admin")}
-            className="bg-white rounded-2xl p-8 shadow-lg hover:shadow-2xl transition group border-t-4 transform hover:scale-105 border-[#CC9333] text-left"
-          >
-            <div className="w-14 h-14 bg-[#1D326D]/10 rounded-xl flex items-center justify-center mb-4">
-              <Settings className="text-[#1D326D]" />
             </div>
-            <h2 className="text-[#1D326D] text-xl font-bold mb-2">
-              Admin Panel
-            </h2>
-            <p className="text-[#969698]">Configure system and Audit log</p>
-          </button>
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </>
   );
 }

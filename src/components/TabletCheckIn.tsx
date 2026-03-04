@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { toast, Toaster } from "sonner";
 import { WelcomeScreen } from "./LogComponents/WelcomeScreen";
 import { NameInputStep } from "./LogComponents/NameInputStep";
 import {
@@ -8,16 +8,25 @@ import {
 } from "./LogComponents/VisitorTypeStep";
 import { TermsAndConditions } from "./LogComponents/TermsAndCondition";
 import { ConfirmationScreen } from "./LogComponents/ConfirmationScreen";
-import { SignOutScreen } from "./LogComponents/SignOutScreen";
+import {
+  SignOutScreen,
+  type SignOutMatch,
+} from "./LogComponents/SignOutScreen";
 import { SignOutConfirmation } from "./LogComponents/SignOutConfirmation";
-import { StaffInputStep } from "./LogComponents/StaffInputStep";
+import { OthersInputStep } from "./LogComponents/OthersInputStep";
+import { StaffNameChoiceStep } from "./LogComponents/StaffNameChoiceStep";
+import { DescriptionInputStep } from "./LogComponents/DescriptionInputStep";
 import { supabase } from "../supabase-client";
+import { projectId, publicAnonKey } from "../utils/supabase/info";
+import { createVisitFromApi } from "../utils/server-api";
 
 type Step =
   | "welcome"
   | "name-input"
   | "visitor-type"
-  | "staff-input"
+  | "description-input"
+  | "staff-choice"
+  | "others-input"
   | "terms"
   | "confirmation"
   | "sign-out"
@@ -26,31 +35,48 @@ type Step =
 interface VisitorData {
   name: string;
   phone: string;
+  description: string;
   type: VisitorType | null;
   staffName: string;
+  otherVisitType: string;
   signature: string;
 }
 
 const visitTypeLabels: Record<VisitorType, string> = {
   visitor: "Visitor",
-  customer: "Customer",
-  contractor: "Contractor",
+  vendor: "Vendor",
   interview: "Interview",
   employee_orientation: "Employee Orientation",
+  meeting: "Meeting",
+  others: "Others",
 };
 
-export function TabletCheckIn({ onBack }: { onBack: () => void }) {
+export function TabletCheckIn({ onBack: _onBack }: { onBack: () => void }) {
   const [currentStep, setCurrentStep] = useState<Step>("welcome");
+  const [signOutLoading, setSignOutLoading] = useState(false);
+  const [signOutMatches, setSignOutMatches] = useState<SignOutMatch[]>([]);
+  const [signOutFeedback, setSignOutFeedback] = useState<{
+    message: string;
+    tone: "neutral" | "error" | "success";
+  }>({ message: "", tone: "neutral" });
   const [visitorData, setVisitorData] = useState<VisitorData>({
     name: "",
     phone: "",
+    description: "",
     type: null,
     staffName: "",
+    otherVisitType: "",
     signature: "",
   });
+  const apiBaseUrl = `https://${projectId}.supabase.co/functions/v1/server`;
 
   const handleSignIn = () => setCurrentStep("name-input");
-  const handleSignOut = () => setCurrentStep("sign-out");
+  const handleSignOut = () => {
+    setSignOutMatches([]);
+    setSignOutLoading(false);
+    setSignOutFeedback({ message: "", tone: "neutral" });
+    setCurrentStep("sign-out");
+  };
 
   const handleNameSubmit = (name: string, phone: string) => {
     setVisitorData((prev) => ({ ...prev, name, phone }));
@@ -58,96 +84,220 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
   };
 
   const handleVisitorTypeSelect = (type: VisitorType) => {
-    setVisitorData((prev) => ({ ...prev, type, staffName: "" }));
+    setVisitorData((prev) => ({
+      ...prev,
+      type,
+      staffName: "",
+      otherVisitType: "",
+    }));
 
-    // ✅ Only "visitor" asks for staff name
-    if (type === "visitor") {
-      setCurrentStep("staff-input");
-    } else {
-      setCurrentStep("terms");
+    if (type === "others") {
+      setCurrentStep("others-input");
+      return;
     }
+
+    setCurrentStep("description-input");
   };
-  const handleStaffSubmit = (staffName: string) => {
-    setVisitorData((prev) => ({ ...prev, staffName }));
-    setCurrentStep("terms");
+  const handleOtherVisitTypeSubmit = (note: string) => {
+    setVisitorData((prev) => ({ ...prev, otherVisitType: note }));
+    setCurrentStep("description-input");
+  };
+  const handleDescriptionSubmit = (description: string) => {
+    setVisitorData((prev) => ({ ...prev, description }));
+    setCurrentStep("staff-choice");
+  };
+
+  const getAuthHeaders = async () => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData.session?.access_token;
+    const roleSessionRaw =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem("vms_role_session")
+        : null;
+    const roleSession = roleSessionRaw ? JSON.parse(roleSessionRaw) : null;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      apikey: publicAnonKey,
+    };
+
+    if (accessToken) {
+      headers.Authorization = `Bearer ${accessToken}`;
+    } else if (roleSession?.email && roleSession?.role) {
+      headers["x-role-email"] = roleSession.email;
+      headers["x-role"] = roleSession.role;
+    }
+
+    return headers;
+  };
+
+  const writeAuditLog = async (
+    action: string,
+    details: Record<string, unknown>,
+  ) => {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      const roleSessionRaw =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("vms_role_session")
+          : null;
+      const roleSession = roleSessionRaw ? JSON.parse(roleSessionRaw) : null;
+
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        apikey: publicAnonKey,
+      };
+
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      } else if (roleSession?.email && roleSession?.role) {
+        headers["x-role-email"] = roleSession.email;
+        headers["x-role"] = roleSession.role;
+      }
+
+      await fetch(`${apiBaseUrl}/audit/log`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action, details }),
+      });
+    } catch {
+      // Audit telemetry should never block kiosk check-in flow.
+    }
   };
 
   const createVisit = async (data: VisitorData) => {
     if (!data.type) return;
 
     const staffName = data.staffName.trim() || "N/A";
-    const visitTypeLabel = visitTypeLabels[data.type] ?? data.type;
+    const visitTypeLabel =
+      data.type === "others"
+        ? `Others - ${data.otherVisitType || "N/A"}`
+        : visitTypeLabels[data.type] ?? data.type;
 
     try {
-      const { error } = await supabase.from("visits").insert({
-        visitor_name: data.name,
-        phone_number: data.phone,
-        visit_type: visitTypeLabel,
-        host_staff: staffName,
-        check_in_time: new Date().toISOString(),
-        check_out_time: null,
-        status: "Pending Approval",
-        duration_minutes: null,
+      const created = await createVisitFromApi({
+        visitorName: data.name,
+        phone: data.phone,
+        purpose: data.description || "",
+        visitType: visitTypeLabel,
+        staffName,
       });
-      if (error) {
-        throw error;
-      }
+
+      await writeAuditLog("visit_created", {
+        visitId: created?.visit?.id ?? null,
+        visitorName: data.name,
+        hostStaff: staffName,
+        description: data.description || null,
+        visitType: visitTypeLabel,
+        source: "tablet_checkin",
+      });
     } catch (error) {
       console.error("Failed to create visit:", error);
     }
   };
 
-  const updateSignOut = async (name: string) => {
-    const trimmedName = name.trim();
-    if (!trimmedName) return;
+  const signOutByQuery = async (identifier: string) => {
+    const normalizedPhone = identifier.replace(/[^\d]/g, "").slice(0, 11);
+    if (normalizedPhone.length !== 11) {
+      const message = "Phone number must be 11 digits";
+      setSignOutFeedback({ message, tone: "error" });
+      toast.error(message);
+      return;
+    }
 
+    setSignOutLoading(true);
+    setSignOutFeedback({ message: "", tone: "neutral" });
     try {
-      const { data, error } = await supabase
-        .from("visits")
-        .select("id, check_in_time")
-        .eq("visitor_name", trimmedName)
-        .is("check_out_time", null)
-        .order("check_in_time", { ascending: false })
-        .limit(1);
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${apiBaseUrl}/visits/signout`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ query: normalizedPhone }),
+      });
+      const payload = await response.json().catch(() => null);
 
-      if (error) {
-        throw error;
-      }
-
-      const visit = data?.[0];
-      if (!visit) {
-        console.warn("No active visit found for sign-out name:", trimmedName);
+      if (!response.ok) {
+        const message = payload?.error || "No visit record found";
+        setSignOutFeedback({ message, tone: "error" });
+        toast.error(message);
         return;
       }
 
-      const checkOutTime = new Date();
-      let durationMinutes: number | null = null;
-
-      if (visit.check_in_time) {
-        const checkIn = new Date(visit.check_in_time).getTime();
-        const checkOut = checkOutTime.getTime();
-        if (!Number.isNaN(checkIn)) {
-          durationMinutes = Math.max(
-            0,
-            Math.round((checkOut - checkIn) / 60000),
-          );
-        }
+      if (payload?.signedOut && payload?.visit) {
+        const visitorName = String(payload.visit.visitorName || "Visitor");
+        setVisitorData((prev) => ({ ...prev, name: visitorName }));
+        setSignOutMatches([]);
+        setSignOutFeedback({ message: "", tone: "neutral" });
+        setCurrentStep("sign-out-confirmation");
+        return;
       }
 
-      const { error: updateError } = await supabase
-        .from("visits")
-        .update({
-          check_out_time: checkOutTime.toISOString(),
-          status: "Completed",
-          duration_minutes: durationMinutes,
-        })
-        .eq("id", visit.id);
-
-      if (updateError) {
-        throw updateError;
+      if (payload?.requiresSelection && Array.isArray(payload?.matches)) {
+        const nextMatches = payload.matches as SignOutMatch[];
+        setSignOutMatches(nextMatches);
+        setSignOutFeedback({
+          message:
+            nextMatches.length > 1
+              ? "Multiple active visits matched. Select your visit below."
+              : "One matching active visit found. Select your visit below.",
+          tone: "neutral",
+        });
+        return;
       }
+
+      const message = payload?.message || "No visit record found";
+      setSignOutFeedback({ message, tone: "error" });
+      toast.error(message);
     } catch (error) {
       console.error("Failed to sign out visit:", error);
+      const message = "No visit record found";
+      setSignOutFeedback({ message, tone: "error" });
+      toast.error(message);
+    } finally {
+      setSignOutLoading(false);
+    }
+  };
+
+  const signOutByVisitId = async (visitId: string) => {
+    if (!visitId) return;
+    setSignOutLoading(true);
+    setSignOutFeedback({ message: "", tone: "neutral" });
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${apiBaseUrl}/visits/signout`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ visitId }),
+      });
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok) {
+        const message = payload?.error || "No visit record found";
+        setSignOutFeedback({ message, tone: "error" });
+        toast.error(message);
+        return;
+      }
+
+      if (payload?.signedOut && payload?.visit) {
+        const visitorName = String(payload.visit.visitorName || "Visitor");
+        setVisitorData((prev) => ({ ...prev, name: visitorName }));
+        setSignOutMatches([]);
+        setSignOutFeedback({ message: "", tone: "neutral" });
+        setCurrentStep("sign-out-confirmation");
+        return;
+      }
+
+      const message = payload?.message || "No visit record found";
+      setSignOutFeedback({ message, tone: "error" });
+      toast.error(message);
+    } catch (error) {
+      console.error("Failed to sign out selected visit:", error);
+      const message = "No visit record found";
+      setSignOutFeedback({ message, tone: "error" });
+      toast.error(message);
+    } finally {
+      setSignOutLoading(false);
     }
   };
 
@@ -158,43 +308,39 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
     setCurrentStep("confirmation");
   };
 
-  const handleSignOutComplete = async (name: string) => {
-    setVisitorData((prev) => ({ ...prev, name }));
-    await updateSignOut(name);
-    setCurrentStep("sign-out-confirmation");
+  const handleSignOutComplete = async (identifier: string) => {
+    await signOutByQuery(identifier);
   };
 
   const handleReset = () => {
     setCurrentStep("welcome");
+    setSignOutMatches([]);
+    setSignOutLoading(false);
+    setSignOutFeedback({ message: "", tone: "neutral" });
     setVisitorData({
       name: "",
       phone: "",
+      description: "",
       type: null,
       staffName: " ",
+      otherVisitType: "",
       signature: "",
     });
   };
 
-  const handleBackToWelcome = () => setCurrentStep("welcome");
+  const handleBackToWelcome = () => {
+    setSignOutMatches([]);
+    setSignOutLoading(false);
+    setSignOutFeedback({ message: "", tone: "neutral" });
+    setCurrentStep("welcome");
+  };
   const handleBackToName = () => setCurrentStep("name-input");
   const handleBackToVisitorType = () => setCurrentStep("visitor-type");
-
-  const handleBackToHome = () => {
-    handleReset(); // optional but recommended so it always restarts cleanly
-    onBack();
-  };
+  const handleBackToDescription = () => setCurrentStep("description-input");
 
   return (
     <>
-      {/* Back Button (same UI style as AdminPanel) */}
-      <button
-        onClick={handleBackToHome}
-        className="fixed top-4 left-4 z-50 flex items-center gap-2 px-3 py-1.5 text-sm bg-white text-gray-700 rounded-lg shadow hover:bg-gray-50 transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        Back to Home
-      </button>
-
+      <Toaster position="top-right" richColors />
       {currentStep === "welcome" && (
         <WelcomeScreen onSignIn={handleSignIn} onSignOut={handleSignOut} />
       )}
@@ -210,9 +356,28 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
           visitorName={visitorData.name}
         />
       )}
-      {currentStep === "staff-input" && (
-        <StaffInputStep
-          onNext={handleStaffSubmit}
+      {currentStep === "staff-choice" && (
+        <StaffNameChoiceStep
+          onYes={(name) => {
+            setVisitorData((prev) => ({
+              ...prev,
+              staffName: name,
+            }));
+            setCurrentStep("terms");
+          }}
+          onNo={() => setCurrentStep("terms")}
+          onBack={handleBackToDescription}
+        />
+      )}
+      {currentStep === "others-input" && (
+        <OthersInputStep
+          onNext={handleOtherVisitTypeSubmit}
+          onBack={handleBackToVisitorType}
+        />
+      )}
+      {currentStep === "description-input" && (
+        <DescriptionInputStep
+          onNext={handleDescriptionSubmit}
           onBack={handleBackToVisitorType}
         />
       )}
@@ -222,6 +387,7 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
           onBack={handleBackToVisitorType}
           visitorName={visitorData.name}
           visitType={visitorData.type ?? undefined}
+          visitTypeNote={visitorData.otherVisitType}
           staffName={visitorData.staffName || undefined}
         />
       )}
@@ -231,6 +397,11 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
           visitorName={visitorData.name}
           visitorPhone={visitorData.phone}
           visitorType={visitorData.type}
+          visitTypeLabelOverride={
+            visitorData.type === "others"
+              ? `Others - ${visitorData.otherVisitType || "N/A"}`
+              : undefined
+          }
           onReset={handleReset}
         />
       )}
@@ -239,6 +410,11 @@ export function TabletCheckIn({ onBack }: { onBack: () => void }) {
         <SignOutScreen
           onBack={handleBackToWelcome}
           onSignOut={handleSignOutComplete}
+          onSelectMatch={signOutByVisitId}
+          matches={signOutMatches}
+          loading={signOutLoading}
+          feedbackMessage={signOutFeedback.message}
+          feedbackTone={signOutFeedback.tone}
         />
       )}
 

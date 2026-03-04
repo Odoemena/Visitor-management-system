@@ -51,6 +51,10 @@ export function StaffInputStep({
                 }
               }}
               className="mt-2 h-12"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
               autoFocus
             />
           </div>

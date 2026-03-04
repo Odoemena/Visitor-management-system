@@ -1,1 +1,31 @@
 @import "tailwindcss";
+
+input,
+select,
+textarea {
+  border-radius: 0.75rem;
+}
+
+select option {
+  color: #1d326d;
+  background-color: #ffffff;
+}
+
+button,
+[role="button"],
+input[type="button"],
+input[type="submit"],
+input[type="reset"],
+select,
+summary,
+a[href],
+label[for] {
+  cursor: pointer;
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled {
+  cursor: not-allowed;
+}

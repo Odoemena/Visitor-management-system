@@ -1,16 +1,18 @@
 import { useState, useRef, useEffect } from "react";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import type { VisitorType } from "./VisitorTypeStep";
+import { TabletBackground } from "./TabletBackground";
 
 interface TermsAndConditionsProps {
-  onComplete: (signature: string) => void;
+  onComplete: (signature: string) => void | Promise<void>;
   onBack: () => void;
   visitorName: string;
 
   // ✅ optional (so TabletCheckIn can pass them safely)
   visitType?: VisitorType;
+  visitTypeNote?: string;
   staffName?: string;
 }
 
@@ -19,11 +21,13 @@ export function TermsAndConditions({
   onBack,
   visitorName,
   visitType,
+  visitTypeNote,
   staffName,
 }: TermsAndConditionsProps) {
   const [agreed, setAgreed] = useState(false);
   const [isDrawing, setIsDrawing] = useState(false);
   const [hasSignature, setHasSignature] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const contextRef = useRef<CanvasRenderingContext2D | null>(null);
 
@@ -110,32 +114,55 @@ export function TermsAndConditions({
     }
   };
 
-  const handleComplete = () => {
-    if (agreed && hasSignature) {
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const signatureData = canvas.toDataURL();
-        onComplete(signatureData);
+  const handleComplete = async () => {
+    if (!agreed || !hasSignature || isSubmitting) return;
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const startedAt = Date.now();
+    setIsSubmitting(true);
+    try {
+      const signatureData = canvas.toDataURL();
+      await Promise.resolve(onComplete(signatureData));
+      const elapsed = Date.now() - startedAt;
+      const minVisibleMs = 700;
+      if (elapsed < minVisibleMs) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, minVisibleMs - elapsed),
+        );
       }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const visitTypeLabel = visitType
-    ? String(visitType).replaceAll("_", " ")
+    ? visitType === "others" && visitTypeNote
+      ? `others - ${visitTypeNote}`
+      : String(visitType).replaceAll("_", " ")
     : "";
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#1D326D] to-[#0f1f4d] p-4">
-      <div className="bg-white rounded-2xl shadow-2xl p-8 md:p-12 max-w-3xl w-full">
-        <Button variant="ghost" onClick={onBack} className="mb-6 -ml-2">
+    <TabletBackground>
+      {isSubmitting ? (
+        <div className="fixed inset-0 z-50 bg-[#0f1f4d]/45 backdrop-blur-[1px] flex items-center justify-center">
+          <div className="bg-white rounded-2xl shadow-xl px-6 py-5 flex items-center gap-3">
+            <Loader2 className="w-5 h-5 animate-spin text-[#1D326D]" />
+            <p className="text-[#1D326D]">Completing sign in...</p>
+          </div>
+        </div>
+      ) : null}
+      <div className="bg-white rounded-none md:rounded-2xl shadow-2xl md:shadow-2xl p-14 md:p-12 w-full min-h-screen md:min-h-0 flex flex-col justify-start md:justify-center md:max-w-3xl">
+        <Button variant="ghost" onClick={onBack} className="mb-6 -ml-2 self-start">
           <ArrowLeft className="w-4 h-4 mr-2" />
           Back
         </Button>
 
-        <h2 className="mb-2">Terms & Conditions</h2>
+        <h2 className="mb-2 text-2xl sm:text-2xl">Terms & Conditions</h2>
 
         {/* ✅ Optional context line (won't affect flow) */}
-        <p className="text-sm text-gray-600 mb-6">
+        <p className="text-lg sm:text-base text-gray-600 mb-6">
           Visitor: <span className="font-medium">{visitorName}</span>
           {visitType ? (
             <>
@@ -152,10 +179,10 @@ export function TermsAndConditions({
           ) : null}
         </p>
 
-        <div className="bg-gray-50 border border-gray-200 rounded-lg p-6 mb-6 max-h-64 overflow-y-auto">
-          <h3 className="mb-3">Visitor Terms and Conditions</h3>
+        <div className="bg-gray-50 border border-gray-200 rounded-lg p-6 sm:p-6 mb-6 max-h-80 sm:max-h-64 overflow-y-auto">
+          <h3 className="mb-3 text-lg sm:text-base">Visitor Terms and Conditions</h3>
 
-          <div className="space-y-3 text-gray-700">
+          <div className="space-y-3 text-lg sm:text-base text-gray-700">
             <p>
               By signing in as a visitor, you agree to the following terms and
               conditions:
@@ -183,8 +210,8 @@ export function TermsAndConditions({
                 encounter.
               </li>
               <li>
-                The company reserves the right to search bags and belongings
-                upon entry and exit.
+                FMDQ reserves the right to search bags and belongings upon entry
+                and exit.
               </li>
               <li>You must sign out when leaving the premises.</li>
               <li>
@@ -206,7 +233,7 @@ export function TermsAndConditions({
             checked={agreed}
             onCheckedChange={(checked) => setAgreed(checked === true)}
           />
-          <label htmlFor="terms" className="text-sm cursor-pointer">
+          <label htmlFor="terms" className="text-lg sm:text-base cursor-pointer">
             I have read and agree to the terms and conditions
           </label>
         </div>
@@ -240,23 +267,32 @@ export function TermsAndConditions({
             style={{ maxWidth: "600px" }}
           />
 
-          <p className="text-sm text-gray-500 mt-2">
-            Please sign above using your mouse, touchpad, or touchscreen
+          <p className="text-lg sm:text-base text-gray-500 mt-2">
+            Please sign above using the touchpad or touchscreen
           </p>
         </div>
 
         <Button
           onClick={handleComplete}
-          disabled={!agreed || !hasSignature}
-          className="w-full h-12 bg-[#0A0150] hover:bg-[#0b0343] text-white"
+          disabled={!agreed || !hasSignature || isSubmitting}
+          className="w-full h-14 sm:h-12 bg-[#1D326D] hover:bg-[#14285b] text-white"
         >
-          Complete Sign In
+          {isSubmitting ? (
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              Completing Sign In...
+            </span>
+          ) : (
+            "Complete Sign In"
+          )}
         </Button>
       </div>
-    </div>
+    </TabletBackground>
   );
 }
 
 function Label({ children }: { children: React.ReactNode }) {
   return <label className="font-medium">{children}</label>;
 }
+
+
